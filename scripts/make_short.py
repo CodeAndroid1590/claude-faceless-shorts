@@ -373,6 +373,7 @@ def add(buf, clip, at):
 def mix_audio(voice, story, beats):
     total = len(voice) / SR; rng = np.random.default_rng(3)
     music = make_music(total) * float(story.get("music_volume", 1.0))
+    music = np.pad(music, (0, max(0, len(voice) - len(music))))[: len(voice)]  # same length as the voice
     sfx = np.zeros_like(voice)
     for i, (b0, b1) in enumerate(beats):
         s = story["beats"][i]["show"]; ty = s.get("type")
