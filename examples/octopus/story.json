@@ -1,0 +1,27 @@
+{
+  "slug": "octopus-three-hearts",
+  "headline": "OCTOPUSES ARE WEIRD",
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+8%",
+  "accent": "#22d3ee",
+  "beats": [
+    {"say": "An octopus has three hearts. And one of them stops every time it swims.",
+     "show": {"type": "title", "text": "3 HEARTS\nONE STOPS"}},
+    {"say": "Two small hearts push blood through the gills. The third pumps it around the body.",
+     "show": {"type": "list", "items": ["Gill heart", "Gill heart", "Body heart"]}},
+    {"say": "But when an octopus swims, that body heart stops beating.",
+     "show": {"type": "title", "text": "IT STOPS\nWHEN IT SWIMS"}},
+    {"say": "That's why octopuses would rather crawl. Swimming wears them out fast.",
+     "show": {"type": "title", "text": "THEY'D RATHER\nCRAWL"}},
+    {"say": "And their blood isn't red. It's blue, because it carries oxygen with copper instead of iron.",
+     "show": {"type": "vs", "left": ["Human blood", "RED", "iron"], "right": ["Octopus blood", "BLUE", "copper"]}},
+    {"say": "An octopus has around five hundred million neurons.",
+     "show": {"type": "number", "value": 500, "suffix": "M", "label": "neurons"}},
+    {"say": "And about two thirds of them aren't in its head. They're in its arms.",
+     "show": {"type": "bars", "items": [["In the arms", 67], ["In the head", 33]], "unit": "%"}},
+    {"say": "So each arm can touch, taste and react almost on its own.",
+     "show": {"type": "list", "items": ["Touch", "Taste", "React on its own"]}},
+    {"say": "Follow for one weird fact every day.",
+     "show": {"type": "title", "text": "FOLLOW FOR\nMORE"}}
+  ]
+}
