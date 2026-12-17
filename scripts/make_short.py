@@ -384,7 +384,9 @@ def mix_audio(voice, story, beats):
             step = min(0.9, max(0.35, (b1 - b0 - 0.4) / (n + 0.3))) if ty == "list" else 0.3
             for k in range(n): add(sfx, sfx_tick(), b0 + 0.15 + k * step)
         if ty in ("number", "vs"): add(sfx, sfx_pop(), b0 + 0.5)
-    env = np.convolve(np.abs(voice), np.ones(int(0.25 * SR)) / int(0.25 * SR), "same")
+    k = int(0.25 * SR); c = np.concatenate([[0.0], np.cumsum(np.abs(voice), dtype=np.float64)])
+    idx = np.arange(len(voice)); lo, hi = np.clip(idx - k // 2, 0, len(voice)), np.clip(idx + k // 2, 0, len(voice))
+    env = ((c[hi] - c[lo]) / k).astype(np.float32)  # fast moving average of the voice level
     duck = 1 - 0.45 * np.clip(env / 0.04, 0, 1)
     out = voice * 1.0 + music * 0.55 * duck + sfx * 0.5
     return out / max(1.0, np.abs(out).max() / 0.95)
