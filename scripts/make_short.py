@@ -247,6 +247,56 @@ def draw_image(fr, s, t, dur, ac, base):
         text_at(fr, s["caption"].upper(), "bold", 58, (255, 255, 255), W / 2, y + bh + 70, alpha=k)
 
 
+class _Video:
+    """Reads a clip's frames in order through an FFmpeg pipe, already cropped and scaled to the panel."""
+    def __init__(self, path, start, crop, pw, ph, speed):
+        self.args = (str(path), start, crop, pw, ph, speed); self.pw, self.ph = pw, ph
+        self.proc = None; self.idx = -1; self.last = None
+
+    def _open(self):
+        path, start, crop, pw, ph, speed = self.args
+        vf = (f"crop={crop[2]}:{crop[3]}:{crop[0]}:{crop[1]}," if crop else "") + f"setpts=PTS/{speed},scale={pw}:{ph},fps={FPS}"
+        if self.proc: self.proc.kill()
+        self.proc = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", str(start), "-i", path, "-vf", vf, "-an",
+                                      "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+        self.idx = -1
+
+    def frame(self, k):
+        if self.proc is None or k < self.idx: self._open()
+        n = self.pw * self.ph * 3
+        while self.idx < k:
+            buf = self.proc.stdout.read(n)
+            if len(buf) < n: break  # past the end of the clip: hold the last frame
+            self.last = Image.frombytes("RGB", (self.pw, self.ph), buf); self.idx += 1
+        return self.last or Image.new("RGB", (self.pw, self.ph))
+
+
+_vid_cache = {}
+
+
+def draw_video(fr, s, t, dur, ac, base):
+    """A real clip (screen recording, render, game footage) in a rounded panel. Fields: src, optional start (s),
+    crop [x, y, w, h] in source pixels, speed (default 1), caption. The panel keeps the crop's shape, up to 960x1060."""
+    src = s["src"]; p = Path(src) if os.path.isabs(src) else base / src
+    key = (src, s.get("start", 0), tuple(s.get("crop") or ()))
+    if key not in _vid_cache:
+        crop = s.get("crop")
+        if crop: cw, ch = crop[2], crop[3]
+        else:
+            o = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                                "-of", "csv=p=0", str(p)], capture_output=True, text=True).stdout.strip().split(",")
+            cw, ch = int(o[0]), int(o[1])
+        sc = min(960 / cw, 1060 / ch); pw, ph = int(cw * sc) // 2 * 2, int(ch * sc) // 2 * 2
+        _vid_cache[key] = _Video(p, s.get("start", 0), crop, pw, ph, s.get("speed", 1))
+    v = _vid_cache[key]; im = v.frame(int(t * FPS)); bw, bh = v.pw, v.ph
+    k = ease_out(t / 0.35); y = 300 + (1060 - bh) / 2 + (1 - k) * 60
+    mask = Image.new("L", (bw, bh), 0); ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw, bh), radius=34, fill=255)
+    ImageDraw.Draw(fr).rounded_rectangle((W / 2 - bw / 2 - 7, y - 7, W / 2 + bw / 2 + 7, y + bh + 7), radius=40, fill=ac)
+    fr.paste(im, (int(W / 2 - bw / 2), int(y)), mask)
+    if s.get("caption"):
+        text_at(fr, s["caption"].upper(), "bold", 54, (255, 255, 255), W / 2, min(y + bh + 64, 1330), alpha=k)
+
+
 def draw_quote(fr, s, t, dur, ac):
     words = s["text"].split(); lines, cur = [], ""
     f = font("bold", 84)
@@ -286,18 +336,31 @@ def decode(path):
     return np.frombuffer(raw, np.int16).astype(np.float32) / 32768
 
 
-def build_voice(story, tmp):
+def build_voice(story, tmp, cache=None):
+    """Voice every beat. Finished lines are kept in `cache` (out/.voice), so a re-run after a dropped request
+    only voices the lines that are missing or changed."""
+    import hashlib
+    if cache: cache.mkdir(parents=True, exist_ok=True)
     voice, rate = story.get("voice", "en-US-AndrewMultilingualNeural"), story.get("rate", "+8%")
     gap = float(story.get("gap", 0.18)); chunks, words, beats, t = [], [], [], 0.25
     chunks.append(np.zeros(int(SR * t), np.float32))
     for i, b in enumerate(story["beats"]):
         mp3 = tmp / f"v{i:02d}.mp3"
-        for attempt in range(8):  # the free Edge voice service drops requests now and then: retry
-            try:
-                ws = asyncio.run(_tts(b["say"], voice, rate, mp3)); break
-            except Exception as e:
-                if attempt == 7: raise SystemExit(f"edge-tts failed on beat {i + 1} after 8 tries: {e}")
-                import time; time.sleep(1.5 + attempt)
+        h = hashlib.sha1(f"{voice}|{rate}|{b['say']}".encode()).hexdigest()[:16]
+        cm, cw = (cache / f"{h}.mp3", cache / f"{h}.json") if cache else (None, None)
+        if cm and cm.exists() and cw.exists():
+            shutil.copy(cm, mp3); ws = [tuple(x) for x in json.loads(cw.read_text(encoding="utf-8"))]
+        else:
+            for attempt in range(8):  # the free Edge voice service drops requests now and then: retry
+                try:
+                    ws = asyncio.run(asyncio.wait_for(_tts(b["say"], voice, rate, mp3), 45))  # a stalled request is retried
+                    if not ws or mp3.stat().st_size < 1000: raise RuntimeError("empty audio")
+                    break
+                except Exception as e:
+                    if attempt == 7: raise SystemExit(f"edge-tts failed on beat {i + 1} after 8 tries: {e}. "
+                                                      "Finished lines are saved: wait a few minutes and run it again.")
+                    import time; time.sleep(1.5 + attempt)
+            if cm: shutil.copy(mp3, cm); cw.write_text(json.dumps(ws), encoding="utf-8")
         a = decode(mp3)
         nz = np.nonzero(np.abs(a) > 0.01)[0]
         if len(nz): a = a[: nz[-1] + int(0.05 * SR)]
@@ -434,7 +497,7 @@ def render(story_path, preview=0, stills=False):
     slug = re.sub(r"[^a-z0-9]+", "-", (story.get("slug") or story_path.stem).lower()).strip("-")
     outdir = base / "out"; outdir.mkdir(exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="short_"))
-    print("1/3 voice..."); voice, words, beats = build_voice(story, tmp)
+    print("1/3 voice..."); voice, words, beats = build_voice(story, tmp, outdir / ".voice")
     total = len(voice) / SR
     print(f"    {len(story['beats'])} beats, {total:.1f} s, {len(words)} words")
     if total > 60: print("    WARNING: over 60 s. YouTube counts Shorts up to 3 min, but 30-55 s performs best.")
@@ -450,14 +513,16 @@ def render(story_path, preview=0, stills=False):
         fr = bg_big.crop((off, off, off + W, off + H)).convert("RGBA")
         ty = s.get("type", "title")
         if ty == "image": draw_image(fr, s, lt, b1 - b0, ac, base)
+        elif ty == "video": draw_video(fr, s, lt, b1 - b0, ac, base)
         else: DRAW.get(ty, draw_title)(fr, s, lt, b1 - b0, ac)
         rgb = bloom(fr.convert("RGB"))
         rgb = Image.composite(rgb, black, vig).convert("RGBA")
         d = ImageDraw.Draw(rgb)
-        if headline:
-            hf = fit("heavy", headline, 900, 78); hw = hf.getlength(headline)
+        hl = story["beats"][bi].get("headline", headline).upper()  # a beat can change the banner, e.g. for the CTA
+        if hl:
+            hf = fit("heavy", hl, 900, 78); hw = hf.getlength(hl)
             d.rounded_rectangle((W / 2 - hw / 2 - 34, 150, W / 2 + hw / 2 + 34, 270), radius=26, fill=ac)
-            place(rgb, sprite(headline, "heavy", hf.size, (8, 10, 18)), W / 2, 210)
+            place(rgb, sprite(hl, "heavy", hf.size, (8, 10, 18)), W / 2, 210)
         d.rectangle((0, 0, W * clamp(t / total), 12), fill=ac)
         draw_captions(rgb, groups, t, ac)
         return rgb.convert("RGB")

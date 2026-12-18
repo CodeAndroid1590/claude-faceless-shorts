@@ -43,8 +43,12 @@ It needs Python 3.10+, `pip install edge-tts pillow numpy`, and FFmpeg on PATH (
 | `timeline` | `items`: `[["when", "what"], ...]` (up to 5) | history and sequences |
 | `quote` | `text`, optional `by` | a real quote (check it word for word) |
 | `image` | `src` (path relative to story.json), optional `caption` | your own photo or screenshot, with a slow zoom |
+| `video` | `src` (a clip or a still image), optional `start` (s), `crop` [x, y, w, h], `speed`, `caption` | real footage: your screen recordings, renders, gameplay. The panel keeps the crop's shape |
 
 Voices: any edge-tts voice (`python -m edge_tts --list-voices`). Good English narrators: `en-US-AndrewMultilingualNeural`, `en-US-BrianMultilingualNeural`, `en-GB-RyanNeural`, `en-US-AvaMultilingualNeural`.
+
+A beat can also set its own `"headline"` to change the top banner, for example `"COMMENT \"WORD\""` on the CTA beat.
+Finished voice lines are saved in `out/.voice/`, so re-running after a dropped request only voices what is missing.
 
 ## Rules
 - Facts first: if a fact can't be confirmed, cut it. Shorts audiences correct mistakes in the comments.
